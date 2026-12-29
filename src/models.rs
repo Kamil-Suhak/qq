@@ -1,12 +1,12 @@
 #[derive(Copy, Clone, clap::ValueEnum)]
 pub enum Model {
-    #[value(name="flash-lite")]
+    #[value(name = "flash-lite")]
     FlashLite3_5,
-    #[value(name="helium")]
+    #[value(name = "helium")]
     Helium,
-    #[value(name="neon")]
+    #[value(name = "neon")]
     Neon4,
-    #[value(name="carbon")]
+    #[value(name = "carbon")]
     Carbon4, // xd?
 }
 

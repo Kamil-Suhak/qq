@@ -1,31 +1,71 @@
 mod gemini;
+mod models;
 mod prompts;
 
 use clap::Parser;
+use models::Model;
+use std::io::{IsTerminal, Read};
+
+fn gather_stdin_if_present() -> Result<Option<String>, String> {
+    let mut stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        Ok(None)
+    } else {
+        let mut buf = String::new();
+        stdin
+            .read_to_string(&mut buf)
+            .map_err(|e| format!("Failed to read from stdin: {e}."))?;
+        if !buf.trim().is_empty() {
+            Ok(Some(buf))
+        } else {
+            Ok(None)
+        }
+    }
+}
 
 #[derive(Parser)]
 struct Cli {
-    #[arg(required = true)]
     user_prompt: Vec<String>,
-    // #[arg(default = "gemini-3.5-flash-lite")]
-    // model_id: String
+
+    #[arg(short = 'm', long = "model", value_enum, default_value_t = Model::FlashLite3_5)]
+    model: Model,
+
+    // accept both literal strings and numbers, where 1 is least effort
+    #[arg(short = 'e', long = "effort", default_value = "medium")]
+    effort: String,
+
+    #[arg(short = 'r', long = "reply")]
+    reply: bool,
 }
 
 fn run() -> Result<(), String> {
     let cli = Cli::parse();
     let gemini_client = gemini::GeminiClient::from_env()?;
+
+    let user_input = cli.user_prompt.join(" ");
+    let question = if !user_input.trim().is_empty() {
+        Some(user_input)
+    } else {
+        None
+    };
+    let context = gather_stdin_if_present()?;
+
+    if question.is_none() && context.is_none() {
+        return Err("No question or context supplied.".to_string());
+    }
+
     let response = gemini_client.send_message(gemini::PromptInput {
-        model_id: "gemini-3.5-flash-lite".to_string(),
-        system_prompt: prompts::BASE_PROMPT.to_string(),
-        user_prompt: cli.user_prompt.join(" "),
+        model: cli.model,
+        system_prompt: prompts::build_system_prompt(prompts::MetaContext::new(cli.model)),
+        user_prompt: prompts::build_user_prompt(question, context),
     })?;
-    println!("{}", response);
+    println!("{response}");
     Ok(())
 }
 
 fn main() {
     if let Err(e) = run() {
-        eprintln!("{}", e);
+        eprintln!("{e}");
         std::process::exit(1);
     }
 }

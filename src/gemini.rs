@@ -1,3 +1,5 @@
+use std::io::BufRead;
+
 use serde::{Deserialize, Serialize};
 
 use crate::models::Model;
@@ -26,19 +28,38 @@ struct ResponseBody {
     // TODO: modelVersion to check if the request got rerouted internally maybe?
 }
 
-#[derive(Deserialize)]
+impl From<PromptInput> for RequestBody {
+    fn from(input: PromptInput) -> RequestBody {
+        RequestBody {
+            system_instruction: Content {
+                parts: vec![Part {
+                    text: Some(input.system_prompt),
+                }],
+            },
+            contents: vec![Content {
+                parts: vec![Part {
+                    text: Some(input.user_prompt),
+                }],
+            }],
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
 struct Candidate {
+    #[serde(default)]
     content: Content,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Default)]
 struct Content {
+    #[serde(default)]
     parts: Vec<Part>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct Part {
-    text: String,
+    text: Option<String>,
 }
 
 pub struct GeminiClient {
@@ -57,43 +78,52 @@ impl GeminiClient {
         Ok(Self { api_key })
     }
 
-    pub fn send_message(&self, input: PromptInput) -> Result<String, String> {
-        let req_body = RequestBody {
-            system_instruction: Content {
-                parts: vec![Part {
-                    text: input.system_prompt,
-                }],
-            },
-            contents: vec![Content {
-                parts: vec![Part {
-                    text: input.user_prompt,
-                }],
-            }],
-        };
+    pub fn send_message(
+        &self,
+        input: PromptInput,
+        mut on_chunk: impl FnMut(&str),
+    ) -> Result<String, String> {
         let url = Self::build_url(&input.model);
+        let req_body = RequestBody::from(input);
 
-        let response_json: ResponseBody = ureq::post(&url)
+        let mut response = ureq::post(&url)
             .header("x-goog-api-key", &self.api_key)
             .send_json(&req_body)
-            .map_err(|e| e.to_string())?
-            .body_mut()
-            .read_json()
             .map_err(|e| e.to_string())?;
 
-        let response: &str = &response_json
-            .candidates
-            .first()
-            .ok_or("Gemini API returned no response candidates".to_string())?
-            .content
-            .parts
-            .first()
-            .ok_or("Gemini API returned no response candidate parts".to_string())?
-            .text;
+        let mut full_response = String::new();
+        let buffer = std::io::BufReader::new(response.body_mut().as_reader());
 
-        Ok(response.to_string())
+        for line in buffer.lines() {
+            let line = line.map_err(|e| e.to_string())?;
+            let Some(l) = line.strip_prefix("data: ") else {
+                continue;
+            };
+
+            let response_chunk: ResponseBody =
+                serde_json::from_str(l).map_err(|e| e.to_string())?;
+
+            let Some(candidate) = response_chunk.candidates.first() else {
+                continue;
+            };
+
+            for part in &candidate.content.parts {
+                let Some(t) = &part.text else {
+                    continue;
+                };
+                on_chunk(t);
+                full_response.push_str(t);
+            }
+        }
+
+        if !full_response.is_empty() {
+            Ok(full_response)
+        } else {
+            Err("No response from Gemini API.".to_string())
+        }
     }
 
     fn build_url(model: &Model) -> String {
-        format!("{}/{}:generateContent", BASE_URL, model.id())
+        format!("{}/{}:streamGenerateContent?alt=sse", BASE_URL, model.id())
     }
 }

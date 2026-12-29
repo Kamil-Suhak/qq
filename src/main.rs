@@ -4,7 +4,7 @@ mod prompts;
 
 use clap::Parser;
 use models::Model;
-use std::io::{IsTerminal, Read};
+use std::io::{IsTerminal, Read, Write};
 
 fn gather_stdin_if_present() -> Result<Option<String>, String> {
     let mut stdin = std::io::stdin();
@@ -54,12 +54,18 @@ fn run() -> Result<(), String> {
         return Err("No question or context supplied.".to_string());
     }
 
-    let response = gemini_client.send_message(gemini::PromptInput {
-        model: cli.model,
-        system_prompt: prompts::build_system_prompt(prompts::MetaContext::new(cli.model)),
-        user_prompt: prompts::build_user_prompt(question, context),
-    })?;
-    println!("{response}");
+    let _response = gemini_client.send_message(
+        gemini::PromptInput {
+            model: cli.model,
+            system_prompt: prompts::build_system_prompt(prompts::MetaContext::new(cli.model)),
+            user_prompt: prompts::build_user_prompt(question, context),
+        },
+        |chunk| {
+            print!("{chunk}");
+            let _ = std::io::stdout().flush();
+        },
+    )?;
+    println!();
     Ok(())
 }
 

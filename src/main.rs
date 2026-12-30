@@ -19,9 +19,7 @@ fn gather_stdin_if_present() -> Result<Option<String>> {
         Ok(None)
     } else {
         let mut buf = String::new();
-        stdin
-            .read_to_string(&mut buf)
-            .map_err(|e| HarnessError::Io(e))?;
+        stdin.read_to_string(&mut buf)?;
         if !buf.trim().is_empty() {
             Ok(Some(buf))
         } else {

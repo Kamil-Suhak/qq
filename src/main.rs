@@ -34,13 +34,12 @@ struct Cli {
 
     #[arg(short = 'm', long = "model", value_enum, default_value_t = Model::FlashLite3_5)]
     model: Model,
-
     // accept both literal strings and numbers, where 1 is least effort
-    #[arg(short = 'e', long = "effort", default_value = "medium")]
-    effort: String,
+    // #[arg(short = 'e', long = "effort", default_value = "medium")]
+    // effort: String,
 
-    #[arg(short = 'r', long = "reply")]
-    reply: bool,
+    // #[arg(short = 'r', long = "reply")]
+    // reply: bool,
 }
 
 fn run() -> Result<()> {

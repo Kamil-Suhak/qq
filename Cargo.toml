@@ -5,6 +5,9 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/Kamil-Suhak/qq"
 description = "fast, minimal & terminal-native llm harness"
+keyword = ["cli", "ai", "llm", "gemini", "openrouter", "openai"]
+categories = ["command-line-utilities"]
+exclude = ["TODO.md"]
 
 [[bin]]
 name = "qq"

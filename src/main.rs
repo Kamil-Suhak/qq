@@ -1,10 +1,15 @@
 mod gemini;
 mod models;
+mod prompt_builder;
 mod prompts;
+mod provider;
+// mod session;
 
 use clap::Parser;
 use models::Model;
 use std::io::{IsTerminal, Read, Write};
+
+use crate::provider::{ApiClient, Client, SendMessageInput};
 
 fn gather_stdin_if_present() -> Result<Option<String>, String> {
     let mut stdin = std::io::stdin();
@@ -40,25 +45,23 @@ struct Cli {
 
 fn run() -> Result<(), String> {
     let cli = Cli::parse();
-    let gemini_client = gemini::GeminiClient::from_env()?;
+    let client = Client::for_model(cli.model)?;
 
     let user_input = cli.user_prompt.join(" ");
-    let question = if !user_input.trim().is_empty() {
-        Some(user_input)
-    } else {
-        None
-    };
+    let question = (!user_input.trim().is_empty()).then_some(user_input);
     let context = gather_stdin_if_present()?;
 
     if question.is_none() && context.is_none() {
         return Err("No question or context supplied.".to_string());
     }
 
-    let _response = gemini_client.send_message(
-        gemini::PromptInput {
+    let _response = client.send_message(
+        SendMessageInput {
             model: cli.model,
-            system_prompt: prompts::build_system_prompt(prompts::MetaContext::new(cli.model)),
-            user_prompt: prompts::build_user_prompt(question, context),
+            system_prompt: prompt_builder::build_system_prompt(prompt_builder::MetaContext::new(
+                cli.model,
+            )),
+            user_prompt: prompt_builder::build_user_prompt(question, context),
         },
         |chunk| {
             print!("{chunk}");

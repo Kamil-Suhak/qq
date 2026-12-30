@@ -1,18 +1,11 @@
+use serde::{Deserialize, Serialize};
 use std::io::BufRead;
 
-use serde::{Deserialize, Serialize};
-
 use crate::models::Model;
+use crate::prompt_builder::Prompt;
+use crate::provider::{ApiClient, FinishReason, Response, ResponseMetadata, SendMessageInput};
 
 const BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models";
-
-pub struct PromptInput {
-    pub model: Model,
-    pub system_prompt: String,
-    pub user_prompt: String,
-}
-
-//TODO: send message returns PromptOuput with model response, token count etc. for now just String
 
 #[derive(Serialize)]
 struct RequestBody {
@@ -20,29 +13,27 @@ struct RequestBody {
     contents: Vec<Content>,
 }
 
-#[derive(Deserialize)]
-struct ResponseBody {
-    #[serde(default)]
-    candidates: Vec<Candidate>,
-    // TODO: usageMetadata has some cool metrics - can use to compute real api costs
-    // TODO: modelVersion to check if the request got rerouted internally maybe?
-}
-
-impl From<PromptInput> for RequestBody {
-    fn from(input: PromptInput) -> RequestBody {
+impl RequestBody {
+    fn new(system_prompt: Prompt, user_prompt: Prompt) -> RequestBody {
         RequestBody {
             system_instruction: Content {
                 parts: vec![Part {
-                    text: Some(input.system_prompt),
+                    text: Some(system_prompt.to_string()),
                 }],
             },
             contents: vec![Content {
                 parts: vec![Part {
-                    text: Some(input.user_prompt),
+                    text: Some(user_prompt.to_string()),
                 }],
             }],
         }
     }
+}
+
+#[derive(Deserialize)]
+struct ResponseBody {
+    #[serde(default)]
+    candidates: Vec<Candidate>,
 }
 
 #[derive(Deserialize, Default)]
@@ -62,11 +53,11 @@ struct Part {
     text: Option<String>,
 }
 
-pub struct GeminiClient {
+pub struct GeminiApiClient {
     api_key: String,
 }
 
-impl GeminiClient {
+impl GeminiApiClient {
     pub fn from_env() -> Result<Self, String> {
         let api_key = std::env::var("GEMINI_API_KEY")
             .map_err(|_| "GEMINI_API_KEY is not set.".to_string())?;
@@ -78,13 +69,19 @@ impl GeminiClient {
         Ok(Self { api_key })
     }
 
-    pub fn send_message(
+    fn build_url(model: Model) -> String {
+        format!("{}/{}:streamGenerateContent?alt=sse", BASE_URL, model.id())
+    }
+}
+
+impl ApiClient for GeminiApiClient {
+    fn send_message(
         &self,
-        input: PromptInput,
+        input: SendMessageInput,
         mut on_chunk: impl FnMut(&str),
-    ) -> Result<String, String> {
-        let url = Self::build_url(&input.model);
-        let req_body = RequestBody::from(input);
+    ) -> Result<Response, String> {
+        let url = GeminiApiClient::build_url(input.model);
+        let req_body = RequestBody::new(input.system_prompt, input.user_prompt);
 
         let mut response = ureq::post(&url)
             .header("x-goog-api-key", &self.api_key)
@@ -117,13 +114,16 @@ impl GeminiClient {
         }
 
         if !full_response.is_empty() {
-            Ok(full_response)
+            Ok(Response {
+                content: full_response,
+                metadata: ResponseMetadata {
+                    finish_reason: FinishReason::Stop,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
         } else {
             Err("No response from Gemini API.".to_string())
         }
-    }
-
-    fn build_url(model: &Model) -> String {
-        format!("{}/{}:streamGenerateContent?alt=sse", BASE_URL, model.id())
     }
 }

@@ -1,3 +1,5 @@
+use crate::provider::Provider;
+
 #[derive(Copy, Clone, clap::ValueEnum)]
 pub enum Model {
     #[value(name = "flash-lite")]
@@ -20,7 +22,11 @@ impl Model {
         }
     }
 
-    // pub fn provider(&self) -> &'static str {
-    //     "Gemini API"
-    // }
+    pub fn providers(&self) -> &'static [Provider] {
+        match self {
+            Self::FlashLite3_5 | Self::Helium | Self::Neon4 | Self::Carbon4 => {
+                &[Provider::GeminiApi]
+            }
+        }
+    }
 }

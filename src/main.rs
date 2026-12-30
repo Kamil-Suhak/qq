@@ -4,14 +4,16 @@ mod prompt_builder;
 mod prompts;
 mod provider;
 // mod session;
+mod error;
 
 use clap::Parser;
 use models::Model;
 use std::io::{IsTerminal, Read, Write};
 
+use crate::error::*;
 use crate::provider::{ApiClient, Client, SendMessageInput};
 
-fn gather_stdin_if_present() -> Result<Option<String>, String> {
+fn gather_stdin_if_present() -> Result<Option<String>> {
     let mut stdin = std::io::stdin();
     if stdin.is_terminal() {
         Ok(None)
@@ -19,7 +21,7 @@ fn gather_stdin_if_present() -> Result<Option<String>, String> {
         let mut buf = String::new();
         stdin
             .read_to_string(&mut buf)
-            .map_err(|e| format!("Failed to read from stdin: {e}."))?;
+            .map_err(|e| HarnessError::Io(e))?;
         if !buf.trim().is_empty() {
             Ok(Some(buf))
         } else {
@@ -43,7 +45,7 @@ struct Cli {
     reply: bool,
 }
 
-fn run() -> Result<(), String> {
+fn run() -> Result<()> {
     let cli = Cli::parse();
     let client = Client::for_model(cli.model)?;
 
@@ -52,7 +54,7 @@ fn run() -> Result<(), String> {
     let context = gather_stdin_if_present()?;
 
     if question.is_none() && context.is_none() {
-        return Err("No question or context supplied.".to_string());
+        return Err(HarnessError::NoInput);
     }
 
     let _response = client.send_message(
@@ -75,6 +77,6 @@ fn run() -> Result<(), String> {
 fn main() {
     if let Err(e) = run() {
         eprintln!("{e}");
-        std::process::exit(1);
+        std::process::exit(e.exit_code());
     }
 }

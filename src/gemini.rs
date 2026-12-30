@@ -1,9 +1,12 @@
 use serde::{Deserialize, Serialize};
 use std::io::BufRead;
 
+use crate::error::*;
 use crate::models::Model;
 use crate::prompt_builder::Prompt;
-use crate::provider::{ApiClient, FinishReason, Response, ResponseMetadata, SendMessageInput};
+use crate::provider::{
+    ApiClient, FinishReason, Provider, Response, ResponseMetadata, SendMessageInput,
+};
 
 const BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models";
 
@@ -58,12 +61,14 @@ pub struct GeminiApiClient {
 }
 
 impl GeminiApiClient {
-    pub fn from_env() -> Result<Self, String> {
+    pub fn from_env() -> Result<Self> {
         let api_key = std::env::var("GEMINI_API_KEY")
-            .map_err(|_| "GEMINI_API_KEY is not set.".to_string())?;
+            .map_err(|_| HarnessError::Env("GEMINI_API_KEY is not set.".to_string()))?;
 
         if api_key.trim().is_empty() {
-            return Err("GEMINI_API_KEY is empty or whitespace.".to_string());
+            return Err(HarnessError::Env(
+                "GEMINI_API_KEY is empty or whitespace.".to_string(),
+            ));
         }
 
         Ok(Self { api_key })
@@ -79,26 +84,24 @@ impl ApiClient for GeminiApiClient {
         &self,
         input: SendMessageInput,
         mut on_chunk: impl FnMut(&str),
-    ) -> Result<Response, String> {
+    ) -> Result<Response> {
         let url = GeminiApiClient::build_url(input.model);
         let req_body = RequestBody::new(input.system_prompt, input.user_prompt);
 
         let mut response = ureq::post(&url)
             .header("x-goog-api-key", &self.api_key)
-            .send_json(&req_body)
-            .map_err(|e| e.to_string())?;
+            .send_json(&req_body)?;
 
         let mut full_response = String::new();
         let buffer = std::io::BufReader::new(response.body_mut().as_reader());
 
         for line in buffer.lines() {
-            let line = line.map_err(|e| e.to_string())?;
+            let line = line?;
             let Some(l) = line.strip_prefix("data: ") else {
                 continue;
             };
 
-            let response_chunk: ResponseBody =
-                serde_json::from_str(l).map_err(|e| e.to_string())?;
+            let response_chunk: ResponseBody = serde_json::from_str(l)?;
 
             let Some(candidate) = response_chunk.candidates.first() else {
                 continue;
@@ -123,7 +126,7 @@ impl ApiClient for GeminiApiClient {
                 ..Default::default()
             })
         } else {
-            Err("No response from Gemini API.".to_string())
+            Err(HarnessError::EmptyResponse(Provider::GeminiApi))
         }
     }
 }

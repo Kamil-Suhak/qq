@@ -1,7 +1,9 @@
+use crate::error::*;
 use crate::gemini::GeminiApiClient;
 use crate::models::Model;
 use crate::prompt_builder::Prompt;
 
+use std::fmt;
 use std::time;
 
 pub enum Client {
@@ -11,7 +13,7 @@ pub enum Client {
 }
 
 impl Client {
-    pub fn for_model(model: Model) -> Result<Self, String> {
+    pub fn for_model(model: Model) -> Result<Self> {
         let mut errors = Vec::new();
         for provider in model.providers() {
             let client = match provider {
@@ -19,10 +21,11 @@ impl Client {
             };
             match client {
                 Ok(client) => return Ok(client),
-                Err(e) => errors.push(e),
+                Err(HarnessError::Env(msg)) => errors.push(msg),
+                Err(e) => errors.push(e.to_string()),
             }
         }
-        Err(errors.join(", "))
+        Err(HarnessError::Env(errors.join(", ")))
     }
 }
 
@@ -31,7 +34,7 @@ impl ApiClient for Client {
         &self,
         input: SendMessageInput,
         on_chunk: impl FnMut(&str),
-    ) -> Result<Response, String> {
+    ) -> Result<Response> {
         match self {
             Self::Gemini(client) => client.send_message(input, on_chunk),
             // Self::OpenAi(client) => client.send_message(input, on_chunk),
@@ -40,11 +43,19 @@ impl ApiClient for Client {
     }
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub enum Provider {
     GeminiApi,
     // OpenRouter,
     // OpenAi
+}
+
+impl fmt::Display for Provider {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::GeminiApi => write!(f, "Gemini API"),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -80,9 +91,6 @@ pub struct SendMessageInput {
 }
 
 pub trait ApiClient {
-    fn send_message(
-        &self,
-        input: SendMessageInput,
-        on_chunk: impl FnMut(&str),
-    ) -> Result<Response, String>;
+    fn send_message(&self, input: SendMessageInput, on_chunk: impl FnMut(&str))
+    -> Result<Response>;
 }

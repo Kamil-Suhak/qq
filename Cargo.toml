@@ -5,7 +5,7 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/Kamil-Suhak/qq"
 description = "fast, minimal & terminal-native llm harness"
-keywords = ["cli", "ai", "llm", "gemini", "openrouter", "openai"]
+keywords = ["cli", "ai", "harness", "terminal", "minimal"]
 categories = ["command-line-utilities"]
 exclude = ["TODO.md"]
 
